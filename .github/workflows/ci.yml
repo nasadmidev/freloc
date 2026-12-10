@@ -58,10 +58,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp "target/release/hfile_clone${{ matrix.extension }}" "dist/hfile_clone-${{ matrix.os }}${{ matrix.extension }}"
+          cp "target/release/freloc${{ matrix.extension }}" "dist/freloc-${{ matrix.os }}${{ matrix.extension }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: hfile_clone-${{ matrix.os }}
+          name: freloc-${{ matrix.os }}
           path: dist/*
           if-no-files-found: error
 
