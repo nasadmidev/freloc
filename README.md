@@ -213,12 +213,26 @@ Check the project without producing a binary:
 cargo check
 ```
 
+## Continuous Integration and Releases
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatches. It checks formatting, runs Clippy with warnings treated as errors, and runs the test suite. After verification, it builds release binaries for:
+
+- Linux x86_64 (`x86_64-unknown-linux-gnu`)
+- Linux ARM64 (`aarch64-unknown-linux-gnu`)
+- macOS x86_64 (`x86_64-apple-darwin`)
+- macOS ARM64 (`aarch64-apple-darwin`)
+
+Each build is uploaded as a downloadable workflow artifact. Pushing a version tag matching `v*` (for example, `v0.1.0`) additionally creates a GitHub Release with all four binaries attached. The workflow uses the repository's `GITHUB_TOKEN` with release-write permission for that publishing job.
+
 ## Project Structure
 
 ```text
 .
 ├── Cargo.toml       # Package metadata and dependencies
 ├── freloc.yaml      # Example YAML configuration
+├── .github
+│   └── workflows
+│       └── ci.yml   # Verification, cross-platform builds, and release publishing
 └── src
     ├── main.rs      # CLI argument parsing and process exit handling
     ├── lib.rs       # File discovery, moving, conflict resolution, and summary
