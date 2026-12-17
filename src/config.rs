@@ -21,11 +21,20 @@ pub struct Directory {
 
 pub fn expand_home_symbol(path: &Path) -> Option<PathBuf> {
     let stripped_path = path.strip_prefix("~").ok()?;
-
+    #[cfg(unix)]
     let home: String = match env::var("HOME") {
         Ok(s) => s,
         Err(_) => {
             eprintln!("Couldn't get HOME variable, '~' symbol will not expand");
+            return None;
+        }
+    };
+
+    #[cfg(windows)]
+    let home: String = match env::var("USERPROFILE") {
+        Ok(s) => s,
+        Err(_) => {
+            eprintln!("Couldn't get USERPROFILE variable, '~' symbol will not expand");
             return None;
         }
     };
@@ -183,6 +192,7 @@ folders:
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
+    #[cfg(unix)]
     #[test]
     fn expand_home_symbol_expands_while_preserving_relative_suffix() {
         let _guard = HOME_LOCK.lock().unwrap();
@@ -199,6 +209,26 @@ folders:
         match old_home {
             Some(value) => unsafe { env::set_var("HOME", value) },
             None => unsafe { env::remove_var("HOME") },
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn expand_home_symbol_expands_while_preserving_relative_suffix() {
+        let _guard = HOME_LOCK.lock().unwrap();
+        let temp = TempDir::new("home");
+        let old_home = env::var_os("USERPROFILE");
+        unsafe { env::set_var("USERPROFILE", &temp.path) };
+
+        assert_eq!(
+            expand_home_symbol(Path::new("~/documents")),
+            Some(temp.path.join("documents"))
+        );
+        assert_eq!(expand_home_symbol(Path::new("documents")), None);
+
+        match old_home {
+            Some(value) => unsafe { env::set_var("USERPROFILE", value) },
+            None => unsafe { env::remove_var("USERPROFILE") },
         }
     }
 }
