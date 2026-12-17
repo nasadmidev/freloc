@@ -3,7 +3,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::Path;
-use walkdir::{DirEntry, WalkDir};
+use walkdir::WalkDir;
 
 pub mod config;
 
@@ -30,17 +30,6 @@ impl fmt::Display for Summary {
     }
 }
 
-fn read_dir<P: AsRef<Path>>(path: P) -> Vec<DirEntry> {
-    let mut entries = Vec::new();
-    for entry in WalkDir::new(path).max_depth(1) {
-        match entry {
-            Ok(e) => entries.push(e),
-            Err(e) => eprintln!("Error reading directory: {e}"),
-        }
-    }
-    entries
-}
-
 fn green_text(s: &str) -> String {
     s.green().bold().to_string()
 }
@@ -56,7 +45,7 @@ pub fn run<P: AsRef<Path>, R: AsRef<Path>>(
 ) -> Result<Summary, io::Error> {
     let mut summary = Summary::new();
     let readed_config = config::read_config(config_path)?;
-    let resolver = readed_config.resolver.clone();
+    let resolver = readed_config.resolver.clone().trim().to_ascii_lowercase();
     let config = config::build_config(readed_config);
     let prefix_overwrite = if dry_run {
         green_text("[DRY RUN] Would overwrite")
@@ -68,7 +57,16 @@ pub fn run<P: AsRef<Path>, R: AsRef<Path>>(
     } else {
         green_text("Moved")
     };
-    for entry in read_dir(read_path) {
+    for entry in WalkDir::new(read_path)
+        .max_depth(1)
+        .into_iter()
+        .filter_map(|e| {
+            if e.is_err() {
+                eprintln!("Error reading directory: {:#?}", e);
+            }
+            e.ok()
+        })
+    {
         if entry.file_type().is_file() {
             let extension = match entry.path().extension().and_then(|os| os.to_str()) {
                 Some(s) => s.to_ascii_lowercase(),
@@ -84,10 +82,7 @@ pub fn run<P: AsRef<Path>, R: AsRef<Path>>(
                     continue;
                 }
             };
-            if let Some((dest_dir, _)) = config
-                .iter()
-                .find(|(_, extensions)| extensions.contains(&extension))
-            {
+            if let Some(dest_dir) = config.get(&extension) {
                 if entry.path().parent() == Some(dest_dir.as_path()) {
                     println!(
                         "{}",
@@ -101,7 +96,7 @@ pub fn run<P: AsRef<Path>, R: AsRef<Path>>(
                 }
                 let target_path = dest_dir.join(entry.file_name());
                 if target_path.exists() {
-                    match resolver.trim().to_ascii_lowercase().as_str() {
+                    match resolver.as_str() {
                         "overwrite" => {
                             if !dry_run {
                                 fs::copy(entry.path(), &target_path)?;
@@ -139,6 +134,7 @@ pub fn run<P: AsRef<Path>, R: AsRef<Path>>(
                         }
                     }
                 }
+
                 if !dry_run {
                     fs::create_dir_all(dest_dir)?;
                     fs::rename(entry.path(), &target_path)?;
@@ -221,7 +217,6 @@ mod tests {
         let config_path = write_config(&temp, "skip");
 
         let summary = run(&temp.path, &config_path, false).unwrap();
-
         assert_eq!(summary.moved_files, 1);
         assert_eq!(summary.ignored_files, 0);
         assert!(!temp.path.join("report.PDF").exists());
@@ -229,6 +224,45 @@ mod tests {
             fs::read(temp.path.join("documents").join("report.PDF")).unwrap(),
             b"report"
         );
+    }
+
+    #[test]
+    fn run_moves_files_to_multiple_configured_directories() {
+        let temp = TempDir::new("multiple_destinations");
+        fs::write(temp.path.join("report.pdf"), b"report").unwrap();
+        fs::write(temp.path.join("image.PNG"), b"image").unwrap();
+        let documents = temp.path.join("documents");
+        let images = temp.path.join("images");
+        let config_path = temp.path.join("freloc.yaml");
+        fs::write(
+            &config_path,
+            format!(
+                "resolver: \"skip\"\nfolders:\n  - directory: '{}'\n    types: [\"PDF\"]\n  - directory: '{}'\n    types: [\"png\"]\n",
+                documents.display(),
+                images.display()
+            ),
+        )
+        .unwrap();
+
+        let summary = run(&temp.path, &config_path, false).unwrap();
+
+        assert_eq!(summary.moved_files, 2);
+        assert_eq!(fs::read(documents.join("report.pdf")).unwrap(), b"report");
+        assert_eq!(fs::read(images.join("image.PNG")).unwrap(), b"image");
+    }
+
+    #[test]
+    fn run_leaves_files_with_unconfigured_extensions_untouched() {
+        let temp = TempDir::new("unconfigured_extension");
+        let source = temp.path.join("notes.md");
+        fs::write(&source, b"notes").unwrap();
+        let config_path = write_config(&temp, "skip");
+
+        let summary = run(&temp.path, &config_path, false).unwrap();
+
+        assert_eq!(summary.moved_files, 0);
+        assert!(source.exists());
+        assert!(!temp.path.join("documents").exists());
     }
 
     #[test]
@@ -259,7 +293,6 @@ mod tests {
         let config_path = write_config(&temp, "skip");
 
         let summary = run(&temp.path, &config_path, false).unwrap();
-
         assert_eq!(summary.ignored_files, 1);
         assert_eq!(summary.moved_files, 0);
         assert_eq!(
