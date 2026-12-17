@@ -3,11 +3,9 @@ name: CI
 on:
   push:
     branches:
-      - "main"
-    tags:
-      - "v*"
+      - "**"
   pull_request:
-  workflow_dispatch:
+  issues:
 
 permissions:
   contents: read
@@ -33,55 +31,3 @@ jobs:
 
       - name: Run tests
         run: cargo test --all-targets --all-features --locked
-
-  build:
-    name: Build (${{ matrix.os }})
-    needs: verify
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        include:
-          - os: linux
-            runner: ubuntu-latest
-            extension: ""
-          - os: macos
-            runner: macos-latest
-            extension: ""
-          - os: windows
-            runner: windows-latest
-            extension: ".exe"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --locked
-      - name: Stage binary
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp "target/release/freloc${{ matrix.extension }}" "dist/freloc-${{ matrix.os }}${{ matrix.extension }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: freloc-${{ matrix.os }}
-          path: dist/*
-          if-no-files-found: error
-
-  release:
-    name: Publish release
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.sha }}
-          target_commitish: ${{ github.sha }}
-          name: Build ${{ github.sha }}
-          body: Automated release build for commit ${{ github.sha }}.
-          prerelease: true
-          make_latest: false
-          files: dist/**/*
-          fail_on_unmatched_files: true
