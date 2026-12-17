@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::HashMap,
     env,
     fs::File,
     io::{self, BufReader},
@@ -58,20 +58,16 @@ pub fn read_config<P: AsRef<Path>>(path: P) -> Result<Config, io::Error> {
     Ok(config)
 }
 
-pub fn build_config(config: Config) -> BTreeMap<PathBuf, Vec<String>> {
-    config
-        .folders
-        .into_iter()
-        .map(|f| {
-            (
-                f.directory,
-                f.types
-                    .into_iter()
-                    .map(|s| s.to_ascii_lowercase())
-                    .collect::<Vec<String>>(),
-            )
-        })
-        .collect()
+pub fn build_config(mut config: Config) -> HashMap<String, PathBuf> {
+    let mut map = HashMap::new();
+    config.folders.sort_by(|a, b| a.directory.cmp(&b.directory));
+    for (directory, types) in config.folders.into_iter().map(|f| (f.directory, f.types)) {
+        for t in types {
+            map.entry(t.trim().to_ascii_lowercase().to_string())
+                .or_insert(directory.clone());
+        }
+    }
+    map
 }
 
 #[cfg(test)]
@@ -123,10 +119,28 @@ mod tests {
 
         let built = build_config(config);
 
-        assert_eq!(
-            built.get(Path::new("/tmp/documents")),
-            Some(&vec!["pdf".to_string(), "txt".to_string()])
-        );
+        assert_eq!(built.get("txt"), Some(&PathBuf::from("/tmp/documents")));
+    }
+
+    #[test]
+    fn build_config_duplicate_extensions_choose_first_directory_in_path_order() {
+        let config = Config {
+            resolver: "skip".to_string(),
+            folders: vec![
+                Directory {
+                    directory: PathBuf::from("z_documents"),
+                    types: vec!["PDF".to_string()],
+                },
+                Directory {
+                    directory: PathBuf::from("a_documents"),
+                    types: vec!["pdf".to_string()],
+                },
+            ],
+        };
+
+        let built = build_config(config);
+
+        assert_eq!(built.get("pdf"), Some(&PathBuf::from("a_documents")));
     }
 
     #[test]
