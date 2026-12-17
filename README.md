@@ -9,7 +9,7 @@ For example, files with `.pdf` or `.docx` extensions can be routed to a `Documen
 - Matches files by case-insensitive file extension.
 - Processes files directly inside a selected directory (one directory level only).
 - Routes matching files to one or more configured destination folders.
-- Expands `~` in configuration paths using the `HOME` environment variable.
+- Expands `~` in configuration paths using `HOME` on Unix and `USERPROFILE` on Windows.
 - Supports `overwrite` and `skip` conflict resolvers.
 - Provides `--dry-run` / `-n` mode without changing the filesystem.
 - Prints a summary of moved, overwritten, and ignored files.
@@ -18,7 +18,7 @@ For example, files with `.pdf` or `.docx` extensions can be routed to a `Documen
 ## Requirements
 
 - Rust and Cargo (edition 2024)
-- Linux, macOS, or another Unix-like environment
+- Linux, macOS, Windows, or another Unix-like environment
 
 ## Installation
 
@@ -36,13 +36,15 @@ The executable is written to:
 target/release/freloc
 ```
 
+On Windows, the executable is `target/release/freloc.exe`.
+
 For development builds, run:
 
 ```bash
 cargo build
 ```
 
-The executable is then available at `target/debug/freloc`.
+The executable is then available at `target/debug/freloc` (or `target/debug/freloc.exe` on Windows).
 
 ## Configuration
 
@@ -75,7 +77,7 @@ folders:
 | --- | --- | --- |
 | `resolver` | Yes | Behavior when a destination file already exists: `overwrite` or `skip`. |
 | `folders` | Yes | List of destination folder rules. |
-| `folders[].directory` | Yes | Destination directory. Relative paths and paths beginning with `~` are supported; `~` is expanded with `HOME`. |
+| `folders[].directory` | Yes | Destination directory. Relative paths and paths beginning with `~` are supported; `~` is expanded with `HOME` on Unix and `USERPROFILE` on Windows. |
 | `folders[].types` | Yes | File extensions associated with the destination. Extensions are matched without regard to case. |
 
 ### Conflict resolvers
@@ -91,6 +93,13 @@ mkdir -p ~/.config
 cp freloc.yaml ~/.config/freloc.yaml
 ```
 
+In PowerShell, create it with:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.config"
+Copy-Item freloc.yaml "$HOME\.config\freloc.yaml"
+```
+
 ## Usage
 
 Run Freloc with the directory to organize:
@@ -103,6 +112,13 @@ Or specify a custom configuration file:
 
 ```bash
 FRELOC_CONFIG=/path/to/freloc.yaml freloc /path/to/source-directory
+```
+
+In PowerShell:
+
+```powershell
+$env:FRELOC_CONFIG = "C:\path\to\freloc.yaml"
+freloc C:\path\to\source-directory
 ```
 
 Preview the operation without moving or overwriting anything:
@@ -215,14 +231,9 @@ cargo check
 
 ## Continuous Integration and Releases
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs on pushes, pull requests, and manual dispatches. It checks formatting, runs Clippy with warnings treated as errors, and runs the test suite. After verification, it builds release binaries for:
+The `.github/workflows/ci.yml` workflow runs verification on pushes to any branch, pull requests, and issue events. It checks formatting, runs Clippy with warnings treated as errors, and runs the test suite.
 
-- Linux x86_64 (`x86_64-unknown-linux-gnu`)
-- Linux ARM64 (`aarch64-unknown-linux-gnu`)
-- macOS x86_64 (`x86_64-apple-darwin`)
-- macOS ARM64 (`aarch64-apple-darwin`)
-
-Each build is uploaded as a downloadable workflow artifact. Pushing a version tag matching `v*` (for example, `v0.1.0`) additionally creates a GitHub Release with all four binaries attached. The workflow uses the repository's `GITHUB_TOKEN` with release-write permission for that publishing job.
+The `.github/workflows/release.yml` workflow is started manually with `workflow_dispatch`. It runs the same verification, builds release binaries for Linux, macOS, and Windows, then publishes them as a prerelease on GitHub. The binaries are also uploaded as workflow artifacts. Each run creates a unique tag in the form `build-<run number>-<commit SHA>`.
 
 ## Project Structure
 
@@ -232,7 +243,8 @@ Each build is uploaded as a downloadable workflow artifact. Pushing a version ta
 ├── freloc.yaml      # Example YAML configuration
 ├── .github
 │   └── workflows
-│       └── ci.yml   # Verification, cross-platform builds, and release publishing
+│       ├── ci.yml       # Verification on pushes, pull requests, and issues
+│       └── release.yml  # Manual cross-platform builds and release publishing
 └── src
     ├── main.rs      # CLI argument parsing and process exit handling
     ├── lib.rs       # File discovery, moving, conflict resolution, and summary
